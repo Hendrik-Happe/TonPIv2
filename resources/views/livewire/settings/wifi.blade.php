@@ -39,13 +39,19 @@
                     </div>
 
                     <div class="mt-4 flex items-center gap-2">
-                        <button type="button" class="btn btn-sm btn-primary" wire:click="runWifiManager">{{ __('Run auto-switch now') }}</button>
-                        <button type="button" class="btn btn-sm btn-ghost" wire:click="refreshRuntimeStatus">{{ __('Refresh status') }}</button>
+                        <button type="button" class="btn btn-sm btn-primary" wire:click="runWifiManager" wire:loading.attr="disabled" wire:target="runWifiManager">
+                            <span wire:loading.remove wire:target="runWifiManager">{{ __('Run auto-switch now') }}</span>
+                            <span wire:loading wire:target="runWifiManager" class="loading loading-spinner loading-sm"></span>
+                        </button>
+                        <button type="button" class="btn btn-sm btn-ghost" wire:click="refreshRuntimeStatus" wire:loading.attr="disabled" wire:target="refreshRuntimeStatus">
+                            <span wire:loading.remove wire:target="refreshRuntimeStatus">{{ __('Refresh status') }}</span>
+                            <span wire:loading wire:target="refreshRuntimeStatus" class="loading loading-spinner loading-sm"></span>
+                        </button>
                     </div>
 
                     @if($lastRunMessage !== '')
                         <div class="alert alert-soft mt-3">
-                            <span class="text-sm">{{ $lastRunMessage }}</span>
+                            <span class="text-sm">{{ __($lastRunMessage) }}</span>
                         </div>
                     @endif
                 </div>
@@ -59,8 +65,9 @@
                         <fieldset class="fieldset">
                             <legend class="fieldset-legend">{{ __('SSID') }}</legend>
                             <input wire:model="ssid" type="text" class="input input-bordered w-full" required />
-                            <button type="button" class="btn btn-ghost btn-sm w-fit" wire:click="scanAvailableNetworks">
-                                {{ __('Scan for Wi-Fi networks') }}
+                            <button type="button" class="btn btn-ghost btn-sm w-fit" wire:click="scanAvailableNetworks" wire:loading.attr="disabled" wire:target="scanAvailableNetworks">
+                                <span wire:loading.remove wire:target="scanAvailableNetworks">{{ __('Scan for Wi-Fi networks') }}</span>
+                                <span wire:loading wire:target="scanAvailableNetworks" class="loading loading-spinner loading-sm"></span>
                             </button>
                             @if($scanFailed)
                                 <p class="text-sm text-error">{{ __('Could not scan for Wi-Fi networks.') }}</p>
@@ -71,7 +78,11 @@
                                     <p class="text-sm font-medium">{{ __('Found Wi-Fi networks') }}</p>
                                     <ul class="mt-1 list-disc pl-5 text-sm">
                                         @foreach($foundSsids as $foundSsid)
-                                            <li wire:key="found-wifi-ssid-{{ $loop->index }}">{{ $foundSsid }}</li>
+                                            <li wire:key="found-wifi-ssid-{{ $loop->index }}">
+                                                <button type="button" class="link link-primary" wire:click='selectSsid(@js($foundSsid))'>
+                                                    {{ $foundSsid }}
+                                                </button>
+                                            </li>
                                         @endforeach
                                     </ul>
                                 </div>
@@ -84,6 +95,9 @@
                         <fieldset class="fieldset">
                             <legend class="fieldset-legend">{{ __('Password (optional)') }}</legend>
                             <input wire:model="password" type="password" class="input input-bordered w-full" autocomplete="new-password" />
+                            @if($editingNetworkId)
+                                <p class="label">{{ __('Leave blank to keep the existing password.') }}</p>
+                            @endif
                             @error('password')
                                 <label class="label"><span class="label-text-alt text-error">{{ $message }}</span></label>
                             @enderror

@@ -96,7 +96,7 @@ class WifiManagerTest extends TestCase
                 return Process::result();
             }
 
-            if ($command === "nmcli connection modify 'tonpi-hotspot' 802-11-wireless.mode ap 802-11-wireless.band bg ipv4.method shared ipv6.method ignore wifi-sec.key-mgmt wpa-psk wifi-sec.psk 'tonpi-pass-123'") {
+            if ($command === "nmcli connection modify 'tonpi-hotspot' 802-11-wireless.ssid 'TonPI-Setup' 802-11-wireless.mode ap 802-11-wireless.band bg ipv4.method shared ipv6.method ignore wifi-sec.key-mgmt wpa-psk wifi-sec.psk 'tonpi-pass-123'") {
                 return Process::result();
             }
 
@@ -134,7 +134,7 @@ class WifiManagerTest extends TestCase
                 return Process::result();
             }
 
-            if ($command === "nmcli connection modify 'tonpi-hotspot' 802-11-wireless.mode ap 802-11-wireless.band bg ipv4.method shared ipv6.method ignore wifi-sec.key-mgmt wpa-psk wifi-sec.psk 'tonpi-setup-123'") {
+            if ($command === "nmcli connection modify 'tonpi-hotspot' 802-11-wireless.ssid 'TonPI-Setup' 802-11-wireless.mode ap 802-11-wireless.band bg ipv4.method shared ipv6.method ignore wifi-sec.key-mgmt wpa-psk wifi-sec.psk 'tonpi-setup-123'") {
                 return Process::result();
             }
 
@@ -149,6 +149,47 @@ class WifiManagerTest extends TestCase
 
         $this->assertSame('hotspot', $result['status']);
         Process::assertRan("nmcli connection up 'tonpi-hotspot'");
+    }
+
+    public function test_it_reconfigures_an_existing_hotspot_profile(): void
+    {
+        config([
+            'wifi.hotspot.connection_name' => 'tonpi-hotspot',
+            'wifi.hotspot.ssid' => 'TonPI-Setup',
+            'wifi.hotspot.password' => 'new-hotspot-pass',
+            'wifi.hotspot.interface' => 'wlan0',
+        ]);
+
+        Process::fake(function ($process) {
+            $command = $process->command;
+
+            if ($command === 'command -v nmcli >/dev/null') {
+                return Process::result();
+            }
+
+            if ($command === 'nmcli -t -f NAME connection show --active') {
+                return Process::result();
+            }
+
+            if ($command === "nmcli -t -f NAME connection show 'tonpi-hotspot'") {
+                return Process::result("tonpi-hotspot\n");
+            }
+
+            if ($command === "nmcli connection modify 'tonpi-hotspot' 802-11-wireless.ssid 'TonPI-Setup' 802-11-wireless.mode ap 802-11-wireless.band bg ipv4.method shared ipv6.method ignore wifi-sec.key-mgmt wpa-psk wifi-sec.psk 'new-hotspot-pass'") {
+                return Process::result();
+            }
+
+            if ($command === "nmcli connection up 'tonpi-hotspot'") {
+                return Process::result();
+            }
+
+            return Process::result('', 'Unexpected command: '.$command, 1);
+        });
+
+        $result = app(WifiManager::class)->ensurePreferredConnectivity();
+
+        $this->assertSame('hotspot', $result['status']);
+        Process::assertRan("nmcli connection modify 'tonpi-hotspot' 802-11-wireless.ssid 'TonPI-Setup' 802-11-wireless.mode ap 802-11-wireless.band bg ipv4.method shared ipv6.method ignore wifi-sec.key-mgmt wpa-psk wifi-sec.psk 'new-hotspot-pass'");
     }
 
     public function test_it_keeps_a_known_connection_when_auto_connect_is_disabled(): void

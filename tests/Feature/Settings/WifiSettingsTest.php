@@ -81,6 +81,70 @@ class WifiSettingsTest extends TestCase
         ]);
     }
 
+    public function test_updating_wifi_network_preserves_password_when_field_is_blank(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        $network = WifiNetwork::query()->create([
+            'ssid' => 'Old-SSID',
+            'password' => 'existing-password',
+            'priority' => 0,
+            'auto_connect' => true,
+        ]);
+
+        Livewire::test(Wifi::class)
+            ->call('editNetwork', $network->id)
+            ->set('ssid', 'Old-SSID')
+            ->set('password', '')
+            ->call('saveNetwork')
+            ->assertHasNoErrors();
+
+        $network->refresh();
+
+        $this->assertSame('existing-password', $network->password);
+    }
+
+    public function test_ssid_is_trimmed_before_validation_and_storage(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        Livewire::test(Wifi::class)
+            ->set('ssid', '  Home-Network  ')
+            ->set('password', '')
+            ->call('saveNetwork')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('wifi_networks', [
+            'ssid' => 'Home-Network',
+        ]);
+    }
+
+    public function test_duplicate_ssid_is_rejected_after_trimming(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        WifiNetwork::query()->create([
+            'ssid' => 'Home-Network',
+            'password' => null,
+            'priority' => 0,
+            'auto_connect' => true,
+        ]);
+
+        Livewire::test(Wifi::class)
+            ->set('ssid', '  Home-Network  ')
+            ->call('saveNetwork')
+            ->assertHasErrors(['ssid']);
+    }
+
+    public function test_found_ssid_can_be_selected(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        Livewire::test(Wifi::class)
+            ->call('selectSsid', '  Cafe Wi-Fi  ')
+            ->assertSet('ssid', 'Cafe Wi-Fi');
+    }
+
     public function test_user_can_scan_and_view_available_wifi_networks(): void
     {
         Process::fake(function ($process) {

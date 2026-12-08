@@ -47,6 +47,8 @@ class Wifi extends Component
 
     public function saveNetwork(): void
     {
+        $this->ssid = trim($this->ssid);
+
         $validated = $this->validate([
             'ssid' => [
                 'required',
@@ -61,16 +63,23 @@ class Wifi extends Component
 
         if ($this->editingNetworkId !== null) {
             $network = WifiNetwork::query()->findOrFail($this->editingNetworkId);
+
+            $password = trim((string) ($validated['password'] ?? '')) !== ''
+                ? (string) $validated['password']
+                : $network->password;
+
             $network->update([
-                'ssid' => trim((string) $validated['ssid']),
-                'password' => $validated['password'] !== '' ? $validated['password'] : null,
+                'ssid' => $validated['ssid'],
+                'password' => $password,
                 'priority' => (int) $validated['priority'],
                 'auto_connect' => (bool) $validated['auto_connect'],
             ]);
         } else {
             WifiNetwork::query()->create([
-                'ssid' => trim((string) $validated['ssid']),
-                'password' => $validated['password'] !== '' ? $validated['password'] : null,
+                'ssid' => $validated['ssid'],
+                'password' => trim((string) ($validated['password'] ?? '')) !== ''
+                    ? (string) $validated['password']
+                    : null,
                 'priority' => (int) $validated['priority'],
                 'auto_connect' => (bool) $validated['auto_connect'],
             ]);
@@ -89,6 +98,11 @@ class Wifi extends Component
         $this->password = '';
         $this->priority = $network->priority;
         $this->auto_connect = $network->auto_connect;
+    }
+
+    public function selectSsid(string $ssid): void
+    {
+        $this->ssid = trim($ssid);
     }
 
     public function deleteNetwork(int $networkId): void

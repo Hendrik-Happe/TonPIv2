@@ -134,19 +134,20 @@ class WifiManager
             if ($createResult->failed()) {
                 return false;
             }
+        }
 
-            $modifyResult = $this->runCommand(
-                sprintf(
-                    'nmcli connection modify %s 802-11-wireless.mode ap 802-11-wireless.band bg ipv4.method shared ipv6.method ignore wifi-sec.key-mgmt wpa-psk wifi-sec.psk %s',
-                    escapeshellarg($connectionName),
-                    escapeshellarg($password),
-                ),
-                10,
-            );
+        $modifyResult = $this->runCommand(
+            sprintf(
+                'nmcli connection modify %s 802-11-wireless.ssid %s 802-11-wireless.mode ap 802-11-wireless.band bg ipv4.method shared ipv6.method ignore wifi-sec.key-mgmt wpa-psk wifi-sec.psk %s',
+                escapeshellarg($connectionName),
+                escapeshellarg($ssid),
+                escapeshellarg($password),
+            ),
+            10,
+        );
 
-            if ($modifyResult->failed()) {
-                return false;
-            }
+        if ($modifyResult->failed()) {
+            return false;
         }
 
         return ! $this->runCommand(
