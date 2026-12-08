@@ -22,7 +22,7 @@
             />
         </label>
 
-        <div class="dropdown dropdown-end w-full">
+        <div class="dropdown dropdown-end w-full" @click.outside="$el.classList.remove('dropdown-open')" @keydown.escape="$el.classList.remove('dropdown-open')">
             <input
                 type="text"
                 class="input input-bordered w-full"
