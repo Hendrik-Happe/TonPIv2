@@ -28,11 +28,11 @@ class WifiManagerTest extends TestCase
                 return Process::result();
             }
 
-            if ($command === 'nmcli -t -f ACTIVE,SSID dev wifi') {
+            if ($command === 'nmcli --escape no -t -f ACTIVE,SSID dev wifi') {
                 return Process::result("no:\n");
             }
 
-            if ($command === 'nmcli -t -f SSID dev wifi list --rescan auto') {
+            if ($command === 'nmcli --escape no -t -f SSID dev wifi list --rescan auto') {
                 return Process::result("Cafe\nHome\n");
             }
 
@@ -76,11 +76,11 @@ class WifiManagerTest extends TestCase
                 return Process::result();
             }
 
-            if ($command === 'nmcli -t -f ACTIVE,SSID dev wifi') {
+            if ($command === 'nmcli --escape no -t -f ACTIVE,SSID dev wifi') {
                 return Process::result("no:\n");
             }
 
-            if ($command === 'nmcli -t -f SSID dev wifi list --rescan auto') {
+            if ($command === 'nmcli --escape no -t -f SSID dev wifi list --rescan auto') {
                 return Process::result("Other\n");
             }
 
@@ -149,5 +149,102 @@ class WifiManagerTest extends TestCase
 
         $this->assertSame('hotspot', $result['status']);
         Process::assertRan("nmcli connection up 'tonpi-hotspot'");
+    }
+
+    public function test_it_keeps_a_known_connection_when_auto_connect_is_disabled(): void
+    {
+        WifiNetwork::query()->create([
+            'ssid' => 'Home',
+            'password' => 'home-secret',
+            'priority' => 50,
+            'auto_connect' => false,
+        ]);
+
+        Process::fake(function ($process) {
+            $command = $process->command;
+
+            if ($command === 'command -v nmcli >/dev/null') {
+                return Process::result();
+            }
+
+            if ($command === 'nmcli --escape no -t -f ACTIVE,SSID dev wifi') {
+                return Process::result("yes:Home\n");
+            }
+
+            if ($command === 'nmcli -t -f NAME connection show --active') {
+                return Process::result();
+            }
+
+            return Process::result('', 'Unexpected command: '.$command, 1);
+        });
+
+        $result = app(WifiManager::class)->ensurePreferredConnectivity();
+
+        $this->assertSame('connected', $result['status']);
+        Process::assertNotRan('nmcli --escape no -t -f SSID dev wifi list --rescan auto');
+    }
+
+    public function test_it_does_not_enable_a_hotspot_when_network_scanning_fails(): void
+    {
+        WifiNetwork::query()->create([
+            'ssid' => 'Home',
+            'password' => 'home-secret',
+            'priority' => 50,
+            'auto_connect' => true,
+        ]);
+
+        Process::fake(function ($process) {
+            $command = $process->command;
+
+            if ($command === 'command -v nmcli >/dev/null') {
+                return Process::result();
+            }
+
+            if ($command === 'nmcli --escape no -t -f ACTIVE,SSID dev wifi') {
+                return Process::result("no:\n");
+            }
+
+            if ($command === 'nmcli --escape no -t -f SSID dev wifi list --rescan auto') {
+                return Process::result('', 'scan failed', 1);
+            }
+
+            return Process::result('', 'Unexpected command: '.$command, 1);
+        });
+
+        $result = app(WifiManager::class)->ensurePreferredConnectivity();
+
+        $this->assertSame('error', $result['status']);
+        $this->assertSame('Unable to scan for available Wi-Fi networks.', $result['message']);
+        Process::assertNotRan("nmcli connection up 'tonpi-hotspot'");
+    }
+
+    public function test_it_reports_an_error_when_hotspot_startup_fails(): void
+    {
+        Process::fake(function ($process) {
+            $command = $process->command;
+
+            if ($command === 'command -v nmcli >/dev/null') {
+                return Process::result();
+            }
+
+            if ($command === 'nmcli -t -f NAME connection show --active') {
+                return Process::result();
+            }
+
+            if ($command === "nmcli -t -f NAME connection show 'tonpi-hotspot'") {
+                return Process::result('', 'not found', 1);
+            }
+
+            if ($command === "nmcli connection add type wifi ifname 'wlan0' con-name 'tonpi-hotspot' autoconnect no ssid 'TonPI-Setup'") {
+                return Process::result('', 'device unavailable', 1);
+            }
+
+            return Process::result('', 'Unexpected command: '.$command, 1);
+        });
+
+        $result = app(WifiManager::class)->ensurePreferredConnectivity();
+
+        $this->assertSame('error', $result['status']);
+        $this->assertSame('Unable to start the fallback hotspot.', $result['message']);
     }
 }

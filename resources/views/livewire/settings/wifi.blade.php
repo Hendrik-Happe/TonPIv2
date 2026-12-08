@@ -59,6 +59,23 @@
                         <fieldset class="fieldset">
                             <legend class="fieldset-legend">{{ __('SSID') }}</legend>
                             <input wire:model="ssid" type="text" class="input input-bordered w-full" required />
+                            <button type="button" class="btn btn-ghost btn-sm w-fit" wire:click="scanAvailableNetworks">
+                                {{ __('Scan for Wi-Fi networks') }}
+                            </button>
+                            @if($scanFailed)
+                                <p class="text-sm text-error">{{ __('Could not scan for Wi-Fi networks.') }}</p>
+                            @elseif($hasScanned && $foundSsids === [])
+                                <p class="text-sm opacity-70">{{ __('No Wi-Fi networks found.') }}</p>
+                            @elseif($foundSsids !== [])
+                                <div>
+                                    <p class="text-sm font-medium">{{ __('Found Wi-Fi networks') }}</p>
+                                    <ul class="mt-1 list-disc pl-5 text-sm">
+                                        @foreach($foundSsids as $foundSsid)
+                                            <li wire:key="found-wifi-ssid-{{ $loop->index }}">{{ $foundSsid }}</li>
+                                        @endforeach
+                                    </ul>
+                                </div>
+                            @endif
                             @error('ssid')
                                 <label class="label"><span class="label-text-alt text-error">{{ $message }}</span></label>
                             @enderror

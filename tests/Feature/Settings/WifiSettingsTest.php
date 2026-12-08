@@ -6,6 +6,7 @@ use App\Livewire\Settings\Wifi;
 use App\Models\User;
 use App\Models\WifiNetwork;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Process;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -78,5 +79,37 @@ class WifiSettingsTest extends TestCase
         $this->assertDatabaseMissing('wifi_networks', [
             'id' => $network->id,
         ]);
+    }
+
+    public function test_user_can_scan_and_view_available_wifi_networks(): void
+    {
+        Process::fake(function ($process) {
+            $command = $process->command;
+
+            if ($command === 'command -v nmcli >/dev/null') {
+                return Process::result();
+            }
+
+            if ($command === 'nmcli --escape no -t -f ACTIVE,SSID dev wifi') {
+                return Process::result("no:\n");
+            }
+
+            if ($command === 'nmcli -t -f NAME connection show --active') {
+                return Process::result();
+            }
+
+            if ($command === 'nmcli --escape no -t -f SSID dev wifi list --rescan auto') {
+                return Process::result("Cafe Wi-Fi\nHome\n");
+            }
+
+            return Process::result('', 'Unexpected command: '.$command, 1);
+        });
+
+        Livewire::test(Wifi::class)
+            ->call('scanAvailableNetworks')
+            ->assertSet('foundSsids', ['Cafe Wi-Fi', 'Home'])
+            ->assertSee('Found Wi-Fi networks')
+            ->assertSee('Cafe Wi-Fi')
+            ->assertSee('Home');
     }
 }

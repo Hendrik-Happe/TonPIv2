@@ -9,6 +9,9 @@ use Illuminate\Support\Facades\Process;
 
 class WifiManager
 {
+    /**
+     * @return array{status: 'connected'|'hotspot'|'error', message: string}
+     */
     public function ensurePreferredConnectivity(): array
     {
         if (! $this->isNmcliAvailable()) {
@@ -21,12 +24,7 @@ class WifiManager
         $knownNetworks = $this->knownNetworks();
 
         if ($knownNetworks->isEmpty()) {
-            $this->startHotspot();
-
-            return [
-                'status' => 'hotspot',
-                'message' => 'No saved Wi-Fi network found. Hotspot mode enabled.',
-            ];
+            return $this->enableHotspot('No saved Wi-Fi network found. Hotspot mode enabled.');
         }
 
         $currentSsid = $this->currentSsid();
@@ -40,9 +38,24 @@ class WifiManager
             ];
         }
 
+        $autoConnectNetworks = $knownNetworks->filter(
+            fn (WifiNetwork $network): bool => $network->auto_connect,
+        );
+
+        if ($autoConnectNetworks->isEmpty()) {
+            return $this->enableHotspot('No known Wi-Fi found. Hotspot mode enabled.');
+        }
+
         $availableSsids = $this->availableSsids();
 
-        foreach ($knownNetworks as $network) {
+        if ($availableSsids === null) {
+            return [
+                'status' => 'error',
+                'message' => 'Unable to scan for available Wi-Fi networks.',
+            ];
+        }
+
+        foreach ($autoConnectNetworks as $network) {
             if (! in_array($network->ssid, $availableSsids, true)) {
                 continue;
             }
@@ -57,12 +70,7 @@ class WifiManager
             }
         }
 
-        $this->startHotspot();
-
-        return [
-            'status' => 'hotspot',
-            'message' => 'No known Wi-Fi found. Hotspot mode enabled.',
-        ];
+        return $this->enableHotspot('No known Wi-Fi found. Hotspot mode enabled.');
     }
 
     public function getRuntimeStatus(): array
@@ -78,14 +86,14 @@ class WifiManager
     }
 
     /**
-     * @return array<int, string>
+     * @return array<int, string>|null Null indicates that nmcli could not complete the scan.
      */
-    public function availableSsids(): array
+    public function availableSsids(): ?array
     {
-        $result = $this->runCommand('nmcli -t -f SSID dev wifi list --rescan auto', 10);
+        $result = $this->runCommand('nmcli --escape no -t -f SSID dev wifi list --rescan auto', 10);
 
         if ($result->failed()) {
-            return [];
+            return null;
         }
 
         return collect(preg_split('/\r\n|\r|\n/', $result->output()) ?: [])
@@ -177,7 +185,7 @@ class WifiManager
 
     public function currentSsid(): ?string
     {
-        $result = $this->runCommand('nmcli -t -f ACTIVE,SSID dev wifi', 5);
+        $result = $this->runCommand('nmcli --escape no -t -f ACTIVE,SSID dev wifi', 5);
 
         if ($result->failed()) {
             return null;
@@ -209,10 +217,27 @@ class WifiManager
     private function knownNetworks(): Collection
     {
         return WifiNetwork::query()
-            ->autoConnect()
             ->orderByDesc('priority')
             ->orderBy('id')
             ->get();
+    }
+
+    /**
+     * @return array{status: 'hotspot'|'error', message: string}
+     */
+    private function enableHotspot(string $successMessage): array
+    {
+        if (! $this->startHotspot()) {
+            return [
+                'status' => 'error',
+                'message' => 'Unable to start the fallback hotspot.',
+            ];
+        }
+
+        return [
+            'status' => 'hotspot',
+            'message' => $successMessage,
+        ];
     }
 
     private function connectTo(WifiNetwork $network): bool

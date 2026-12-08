@@ -31,6 +31,15 @@ class Wifi extends Component
 
     public string $lastRunMessage = '';
 
+    /**
+     * @var array<int, string>
+     */
+    public array $foundSsids = [];
+
+    public bool $hasScanned = false;
+
+    public bool $scanFailed = false;
+
     public function mount(WifiManager $wifiManager): void
     {
         $this->refreshRuntimeStatus($wifiManager);
@@ -102,6 +111,14 @@ class Wifi extends Component
         $this->lastRunMessage = (string) ($result['message'] ?? 'Done');
 
         $this->refreshRuntimeStatus($wifiManager);
+    }
+
+    public function scanAvailableNetworks(WifiManager $wifiManager): void
+    {
+        $ssids = $wifiManager->availableSsids();
+        $this->hasScanned = true;
+        $this->scanFailed = $ssids === null;
+        $this->foundSsids = $ssids ?? [];
     }
 
     public function refreshRuntimeStatus(WifiManager $wifiManager): void
