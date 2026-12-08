@@ -100,15 +100,27 @@
 
                 <div class="flex items-center gap-3">
                     <span class="text-xs opacity-60 min-w-20">{{ __('Volume') }}:</span>
+                    <button
+                        type="button"
+                        wire:click="volumeDown"
+                        aria-label="{{ __('Volume down') }}"
+                        class="btn btn-ghost btn-sm btn-square"
+                    >−</button>
                     <input
                         type="range"
                         min="0"
                         max="100"
                         step="1"
-                        class="range range-sm range-primary"
+                        class="range range-sm range-primary flex-1"
                         wire:model.live.debounce.150ms="volumePercentage"
                     />
                     <span class="text-xs font-semibold w-10 text-right">{{ $volumePercentage }}%</span>
+                    <button
+                        type="button"
+                        wire:click="volumeUp"
+                        aria-label="{{ __('Volume up') }}"
+                        class="btn btn-ghost btn-sm btn-square"
+                    >+</button>
                 </div>
             </div>
         @else

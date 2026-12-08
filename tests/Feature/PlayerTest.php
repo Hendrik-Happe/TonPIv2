@@ -317,6 +317,38 @@ class PlayerTest extends TestCase
             ->assertSet('volumePercentage', 58);
     }
 
+    public function test_player_component_adjusts_volume_by_configured_step_and_clamps_it(): void
+    {
+        $user = User::factory()->create();
+        config(['gpio.volume_step' => 7]);
+        app(PlayerManager::class)->setVolume(50);
+        app(PlayerManager::class)->playPlaylist($this->playlist);
+
+        $component = Livewire::actingAs($user)->test('player')
+            ->assertSee('wire:click="volumeDown"', false)
+            ->assertSee('wire:click="volumeUp"', false)
+            ->call('volumeUp')
+            ->assertSet('volumePercentage', 57);
+
+        $this->assertSame(57, app(PlayerManager::class)->getState()->volume_percentage);
+
+        $component
+            ->call('volumeDown')
+            ->assertSet('volumePercentage', 50);
+
+        app(PlayerManager::class)->setVolume(98);
+
+        $component
+            ->call('volumeUp')
+            ->assertSet('volumePercentage', 100);
+
+        app(PlayerManager::class)->setVolume(2);
+
+        $component
+            ->call('volumeDown')
+            ->assertSet('volumePercentage', 0);
+    }
+
     public function test_player_component_shows_cover_of_active_playlist(): void
     {
         $user = User::factory()->create();

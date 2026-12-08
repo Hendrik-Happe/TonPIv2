@@ -7,11 +7,14 @@ use App\Models\Track;
 use App\Services\PlayerManager;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
 class PlayTrack implements ShouldQueue
 {
     use Queueable;
+
+    private const PLAYBACK_LOCK_KEY = 'tonpi-player-playback';
 
     private Track $track;
 
@@ -31,6 +34,25 @@ class PlayTrack implements ShouldQueue
      * Execute the job.
      */
     public function handle(PlayerManager $playerManager): void
+    {
+        $lock = Cache::lock(self::PLAYBACK_LOCK_KEY, 40);
+
+        if (! $lock->block(10)) {
+            \Log::warning('PlayTrack Job: Playback lock timed out', [
+                'track_id' => $this->track->id,
+            ]);
+
+            return;
+        }
+
+        try {
+            $this->handleUnlocked($playerManager);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function handleUnlocked(PlayerManager $playerManager): void
     {
         try {
             $state = PlayerState::global()->fresh();
@@ -75,6 +97,10 @@ class PlayTrack implements ShouldQueue
                     throw new \Exception("Failed to create FIFO at: {$fifoPath}");
                 }
             }
+
+            // Remove stale/orphaned player processes while holding the same lock used
+            // by all GPIO, RFID, UI, and track-finished actions.
+            $playerManager->terminateAllPlayerProcesses();
 
             // Start local files with mplayer, but use ffplay for remote streams (more reliable for HLS).
             $command = $this->buildPlaybackCommand($fifoPath, $filePath);

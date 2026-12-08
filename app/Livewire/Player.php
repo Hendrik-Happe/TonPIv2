@@ -91,6 +91,24 @@ class Player extends Component
         app(SetVolume::class)->execute((int) $value);
     }
 
+    public function volumeUp(): void
+    {
+        $this->adjustVolume(max(1, (int) config('gpio.volume_step', 5)));
+    }
+
+    public function volumeDown(): void
+    {
+        $this->adjustVolume(-max(1, (int) config('gpio.volume_step', 5)));
+    }
+
+    private function adjustVolume(int $step): void
+    {
+        $currentVolume = (int) (app(PlayerManager::class)->getState()->volume_percentage ?? 100);
+        $this->volumePercentage = max(0, min(100, $currentVolume + $step));
+
+        app(SetVolume::class)->execute($this->volumePercentage);
+    }
+
     public function render()
     {
         return view('livewire.player');

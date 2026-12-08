@@ -12,6 +12,8 @@ class PlayerManager
 {
     private const DEAD_PROCESS_GRACE_SECONDS = 15;
 
+    private const PLAYBACK_LOCK_KEY = 'tonpi-player-playback';
+
     private PlayerState $state;
 
     private string $fifoPath;
@@ -44,7 +46,18 @@ class PlayerManager
         ?string $trigger = null,
         ?string $rfidUid = null,
     ): void {
-        $this->stop($source, $trigger, false);
+        $this->withPlaybackLock(function () use ($playlist, $source, $trigger, $rfidUid): void {
+            $this->playPlaylistUnlocked($playlist, $source, $trigger, $rfidUid);
+        });
+    }
+
+    private function playPlaylistUnlocked(
+        Playlist $playlist,
+        string $source,
+        ?string $trigger,
+        ?string $rfidUid,
+    ): void {
+        $this->stopUnlocked($source, $trigger, false);
 
         $tracks = $playlist->tracks()->orderBy('track_number')->get();
 
@@ -60,7 +73,7 @@ class PlayerManager
             'restart_on_next' => false,
         ]);
 
-        $this->playTrackAtPosition(0);
+        $this->playTrackAtPositionUnlocked(0);
 
         $this->eventLogger->log(
             action: 'started',
@@ -75,6 +88,13 @@ class PlayerManager
      * Play track at specific position in current playlist.
      */
     public function playTrackAtPosition(int $position): void
+    {
+        $this->withPlaybackLock(function () use ($position): void {
+            $this->playTrackAtPositionUnlocked($position);
+        });
+    }
+
+    private function playTrackAtPositionUnlocked(int $position): void
     {
         $playlist = $this->state->currentPlaylist;
 
@@ -114,6 +134,16 @@ class PlayerManager
         ?string $trigger = null,
         ?string $rfidUid = null,
     ): void {
+        $this->withPlaybackLock(function () use ($source, $trigger, $rfidUid): void {
+            $this->pauseUnlocked($source, $trigger, $rfidUid);
+        });
+    }
+
+    private function pauseUnlocked(
+        string $source,
+        ?string $trigger,
+        ?string $rfidUid,
+    ): void {
         $this->state = $this->state->fresh();
         $isRemoteStream = $this->isCurrentTrackRemoteStream();
 
@@ -125,10 +155,6 @@ class PlayerManager
             $this->killCurrentMplayerProcess();
         } elseif ($this->isMplayerProcessRunning()) {
             $this->sendCommandToFifo('pause');
-        } else {
-            // mplayer process not found – kill any stray processes as a fallback
-            shell_exec('pkill -9 mplayer 2>/dev/null');
-            shell_exec('pkill -9 ffplay 2>/dev/null');
         }
 
         $this->state->update(['status' => 'paused']);
@@ -151,37 +177,50 @@ class PlayerManager
         ?string $trigger = null,
         ?string $rfidUid = null,
     ): void {
+        $this->withPlaybackLock(function () use ($source, $trigger, $rfidUid): void {
+            $this->resumeUnlocked($source, $trigger, $rfidUid);
+        });
+    }
+
+    private function resumeUnlocked(
+        string $source,
+        ?string $trigger,
+        ?string $rfidUid,
+    ): void {
         $this->state = $this->state->fresh();
         $isRemoteStream = $this->isCurrentTrackRemoteStream();
 
-        if ($this->state->isPaused()) {
-            if (! $isRemoteStream && $this->isMplayerProcessRunning()) {
-                $this->sendCommandToFifo('pause');
-                $this->state->update(['status' => 'playing']);
-
-                $this->eventLogger->log(
-                    action: 'resumed',
-                    source: $source,
-                    playlistId: $this->state->current_playlist_id,
-                    trackId: $this->state->current_track_id,
-                    rfidUid: $rfidUid,
-                    trigger: $trigger,
-                );
-            } else {
-                // Process died, restart current track
-                $this->playTrackAtPosition($this->state->current_position);
-
-                $this->eventLogger->log(
-                    action: 'resumed',
-                    source: $source,
-                    playlistId: $this->state->current_playlist_id,
-                    trackId: $this->state->current_track_id,
-                    rfidUid: $rfidUid,
-                    trigger: $trigger,
-                    context: ['mode' => 'restart-current-track'],
-                );
-            }
+        if (! $this->state->isPaused()) {
+            return;
         }
+
+        if (! $isRemoteStream && $this->isMplayerProcessRunning()) {
+            $this->sendCommandToFifo('pause');
+            $this->state->update(['status' => 'playing']);
+
+            $this->eventLogger->log(
+                action: 'resumed',
+                source: $source,
+                playlistId: $this->state->current_playlist_id,
+                trackId: $this->state->current_track_id,
+                rfidUid: $rfidUid,
+                trigger: $trigger,
+            );
+
+            return;
+        }
+
+        $this->playTrackAtPositionUnlocked($this->state->current_position);
+
+        $this->eventLogger->log(
+            action: 'resumed',
+            source: $source,
+            playlistId: $this->state->current_playlist_id,
+            trackId: $this->state->current_track_id,
+            rfidUid: $rfidUid,
+            trigger: $trigger,
+            context: ['mode' => 'restart-current-track'],
+        );
     }
 
     /**
@@ -193,18 +232,27 @@ class PlayerManager
         ?string $trigger = null,
         ?string $rfidUid = null,
     ): void {
-        $this->state = $this->state->fresh();
+        $this->withPlaybackLock(function () use ($source, $trigger, $rfidUid): void {
+            $this->togglePlayPauseUnlocked($source, $trigger, $rfidUid);
+        });
+    }
 
+    private function togglePlayPauseUnlocked(
+        string $source,
+        ?string $trigger,
+        ?string $rfidUid,
+    ): void {
+        $this->state = $this->state->fresh();
         if ($this->state->isPlaying()) {
-            $this->pause($source, $trigger, $rfidUid);
+            $this->pauseUnlocked($source, $trigger, $rfidUid);
         } elseif ($this->state->isPaused()) {
-            $this->resume($source, $trigger, $rfidUid);
+            $this->resumeUnlocked($source, $trigger, $rfidUid);
         } elseif ($this->state->isStopped()) {
             // When stopped, try to resume the saved playlist from the beginning
             $playlist = $this->state->currentPlaylist;
 
             if ($playlist) {
-                $this->playPlaylist($playlist, $source, $trigger, $rfidUid);
+                $this->playPlaylistUnlocked($playlist, $source, $trigger, $rfidUid);
             }
         }
     }
@@ -216,6 +264,16 @@ class PlayerManager
         string $source = 'system',
         ?string $trigger = null,
         ?string $rfidUid = null,
+    ): void {
+        $this->withPlaybackLock(function () use ($source, $trigger, $rfidUid): void {
+            $this->nextUnlocked($source, $trigger, $rfidUid);
+        });
+    }
+
+    private function nextUnlocked(
+        string $source,
+        ?string $trigger,
+        ?string $rfidUid,
     ): void {
         $this->state = $this->state->fresh();
 
@@ -238,17 +296,15 @@ class PlayerManager
         $currentPosition = (int) $this->state->current_position;
 
         if ($this->state->isPaused() && (bool) $this->state->restart_on_next) {
-            $this->playTrackAtPosition(0);
+            $this->playTrackAtPositionUnlocked(0);
         } elseif (isset($tracks[$currentPosition + 1])) {
-            $this->playTrackAtPosition($currentPosition + 1);
+            $this->playTrackAtPositionUnlocked($currentPosition + 1);
         } elseif ($this->state->repeat_mode === 'all') {
-            $this->playTrackAtPosition(0);
+            $this->playTrackAtPositionUnlocked(0);
         } else {
             if ($this->state->isPlaying()) {
                 if ($this->isMplayerProcessRunning()) {
                     $this->sendCommandToFifo('pause');
-                } else {
-                    shell_exec('pkill -9 mplayer 2>/dev/null');
                 }
             }
 
@@ -276,6 +332,16 @@ class PlayerManager
         ?string $trigger = null,
         ?string $rfidUid = null,
     ): void {
+        $this->withPlaybackLock(function () use ($source, $trigger, $rfidUid): void {
+            $this->previousUnlocked($source, $trigger, $rfidUid);
+        });
+    }
+
+    private function previousUnlocked(
+        string $source,
+        ?string $trigger,
+        ?string $rfidUid,
+    ): void {
         $this->state = $this->state->fresh();
 
         if (! $this->state->current_playlist_id) {
@@ -285,13 +351,11 @@ class PlayerManager
         $currentPosition = (int) $this->state->current_position;
 
         if ($currentPosition > 0) {
-            $this->playTrackAtPosition($currentPosition - 1);
+            $this->playTrackAtPositionUnlocked($currentPosition - 1);
         } else {
             if ($this->state->isPlaying()) {
                 if ($this->isMplayerProcessRunning()) {
                     $this->sendCommandToFifo('pause');
-                } else {
-                    shell_exec('pkill -9 mplayer 2>/dev/null');
                 }
             }
 
@@ -319,6 +383,17 @@ class PlayerManager
         string $source = 'system',
         ?string $trigger = null,
         bool $shouldLog = true,
+        ?string $rfidUid = null,
+    ): void {
+        $this->withPlaybackLock(function () use ($source, $trigger, $shouldLog, $rfidUid): void {
+            $this->stopUnlocked($source, $trigger, $shouldLog, $rfidUid);
+        });
+    }
+
+    private function stopUnlocked(
+        string $source,
+        ?string $trigger,
+        bool $shouldLog,
         ?string $rfidUid = null,
     ): void {
         $playlistId = $this->state->current_playlist_id;
@@ -375,6 +450,13 @@ class PlayerManager
      */
     public function onTrackFinished(int $pid = 0): void
     {
+        $this->withPlaybackLock(function () use ($pid): void {
+            $this->onTrackFinishedUnlocked($pid);
+        });
+    }
+
+    private function onTrackFinishedUnlocked(int $pid): void
+    {
         $freshState = $this->state->fresh();
 
         // Ignore if this is not the expected process (e.g. process was killed intentionally)
@@ -399,10 +481,10 @@ class PlayerManager
 
         if ($repeatMode === 'one') {
             \Log::info('Repeating current track');
-            $this->playTrackAtPosition($this->state->current_position);
+            $this->playTrackAtPositionUnlocked($this->state->current_position);
         } elseif ($repeatMode === 'all' || $repeatMode === 'none') {
             \Log::info('Moving to next track');
-            $this->next();
+            $this->nextUnlocked('system', 'track-finished', null);
         }
     }
 
@@ -460,10 +542,38 @@ class PlayerManager
     {
         if ($this->state->repeat_mode === 'all') {
             // Start from beginning
-            $this->playTrackAtPosition(0);
+            $this->playTrackAtPositionUnlocked(0);
         } else {
             // Stop playback
             $this->state->update(['status' => 'stopped']);
+        }
+    }
+
+    /**
+     * Stop every player process before starting a queued track.
+     * The caller must hold the playback lock.
+     */
+    public function terminateAllPlayerProcesses(): void
+    {
+        shell_exec('pkill -9 mplayer 2>/dev/null');
+        shell_exec('pkill -9 ffplay 2>/dev/null');
+        usleep(100000);
+    }
+
+    private function withPlaybackLock(callable $callback): mixed
+    {
+        $lock = Cache::lock(self::PLAYBACK_LOCK_KEY, 40);
+
+        if (! $lock->block(10)) {
+            \Log::warning('Player action skipped because playback lock timed out.');
+
+            return null;
+        }
+
+        try {
+            return $callback();
+        } finally {
+            $lock->release();
         }
     }
 
@@ -506,11 +616,6 @@ class PlayerManager
             shell_exec("kill -TERM {$pid} 2>/dev/null");
             usleep(150000);
         }
-
-        // Kill ALL mplayer processes as a safety net (only affects processes we own)
-        shell_exec('pkill -9 mplayer 2>/dev/null');
-        shell_exec('pkill -9 ffplay 2>/dev/null');
-        usleep(100000);
     }
 
     /**
