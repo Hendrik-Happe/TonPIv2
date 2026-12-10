@@ -99,15 +99,15 @@
                 />
             </label>
 
-            <div class="dropdown dropdown-end w-full" @click.outside="$el.classList.remove('dropdown-open')" @keydown.escape="$el.classList.remove('dropdown-open')">
+            <div x-data="{ open: false }" :class="{ 'dropdown-open': open }" class="dropdown dropdown-end w-full" @click.outside="open = false" @keydown.escape="open = false">
                 <input
                     type="text"
                     class="input input-bordered w-full"
                     placeholder="{{ __('Filter by tags...') }}"
                     wire:model.live="tagSearch"
-                    @click="$el.parentElement.classList.add('dropdown-open')"
+                    @click="open = true"
                 />
-                <div class="dropdown-content flex flex-col bg-base-100 rounded-box z-[1] w-full shadow border border-base-300">
+                <div x-show="open" class="dropdown-content flex flex-col bg-base-100 rounded-box z-[1] w-full shadow border border-base-300">
                     <div class="p-2 border-b border-base-300">
                         @if(empty($tagFilter))
                             <span class="opacity-50 text-sm">{{ __('No tags selected') }}</span>
